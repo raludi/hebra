@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="158" height="32" viewBox="0 0 158 32" role="img" aria-labelledby="title">
+  <title id="title">Follow me on X · @rafael_lujan_</title>
+  <rect x=".5" y=".5" width="157" height="31" rx="6" fill="#060608" stroke="#42454b"/>
+  <g fill="#fff">
+    <path fill-rule="evenodd" d="M12 7h5.4L30 25h-5.4L12 7zm2.8 1.5 10.6 15h1.8l-10.6-15z"/>
+    <path d="M27.5 7H30l-7.9 9.1-1.1-1.6zM12 25l8.4-9.6 1.1 1.6-7 8z"/>
+    <text x="93" y="20.2" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="12" letter-spacing=".35">FOLLOW ME ON X</text>
+  </g>
+</svg>

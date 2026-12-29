@@ -1,0 +1,147 @@
+namespace hebra
+
+// Frecuencia por término. Solo se conserva la estadística de las coincidencias.
+struct Hit {
+    path: str,
+    words: u64,
+    tf: Vec<u64>,
+    score: f64 = 0.0,
+    note: Option<Note> = .None,
+}
+
+fn latin(c: u8) -> u8 {
+    let b = c | 32u8
+    if b >= 160 && b <= 165 { return 97 }
+    if b == 167 { return 99 }
+    if b >= 168 && b <= 171 { return 101 }
+    if b >= 172 && b <= 175 { return 105 }
+    if b == 177 { return 110 }
+    if b >= 178 && b <= 182 { return 111 }
+    if b >= 185 && b <= 188 { return 117 }
+    0
+}
+
+// Las primeras ocho letras caben en un registro. El resto se compara íntegro.
+@derive(std.Eq)
+struct Word {
+    head: u64,
+    tail: Vec<u8>,
+}
+
+// La consulta y el documento pasan por el mismo separador. Admite NFC y NFD.
+fn tokens(bytes: [u8], mut terms: Vec<Word>, mut tf: Vec<u64>, query: bool) -> u64 {
+    let head = 0u64
+    let tail: Vec<u8> = []
+    let count = 0u64
+    let i = 0u64
+    while i <= bytes.len() {
+        let c = if i < bytes.len() { bytes[i] } else { 0u8 }
+        i += 1
+        if c >= 65 && c <= 90 { c += 32 }
+        if c == 195 && i < bytes.len() {
+            c = latin(bytes[i])
+            i += 1
+        } else if c == 204 && i < bytes.len() {
+            i += 1
+            continue
+        }
+        if (c >= 97 && c <= 122) || (c >= 48 && c <= 57) {
+            if head < 0x0100000000000000u64 {
+                head = (head << 8) | c.to_u64()
+            } else {
+                tail.push(c)
+            }
+        } else if head != 0 {
+            count += 1
+            if query {
+                let term = Word { head, tail: tail.clone() }
+                if terms.len() < 64 && !terms.contains(term) { terms.push(move term) }
+            } else {
+                for j in 0..terms.len() {
+                    if terms[j].head == head && terms[j].tail == tail {
+                        tf[j] += 1
+                    }
+                }
+            }
+            head = 0
+            tail.clear()
+        }
+    }
+    count
+}
+
+struct Batch {
+    n: u64 = 0,
+    total: u64 = 0,
+    hits: Vec<Hit> = [],
+}
+
+// Se reparten los archivos por turnos para equilibrar carpetas de distinto tamaño.
+fn scan(root: str, paths: Vec<str>, keys: Vec<Word>, lane: u64, step: u64, day: Option<i64>) -> Batch needs { std.sys.Fs, std.os.Libc } {
+    let batch = Batch {}
+    let terms = keys.clone()
+    let i = lane
+    while i < paths.len() {
+        let path = paths[i]
+        i += step
+        let data = read_note(root, path) ?? continue
+        let tf = Vec.filled<u64>(terms.len(), 0)
+        let words = tokens(stem(path), mut terms, mut tf, false)
+        words += tokens(data, mut terms, mut tf, false)
+        batch.total += words
+        batch.n += 1
+        for count in tf {
+            if count > 0 {
+                // El panel aprovecha el texto ya leído para obtener los metadatos.
+                let hit = Hit { path: path.clone(), words, tf: move tf }
+                if day is .Some(d) { hit.note = .Some(describe(path, data, d)) }
+                batch.hits.push(move hit)
+                break
+            }
+        }
+    }
+    batch
+}
+
+fn search(root: str, query: str, paths: Vec<str>, day: Option<i64> = .None) -> Vec<Hit> needs { std.sys.Fs, std.os.Libc, std.tasks.Tasks } {
+    let hits: Vec<Hit> = []
+    let terms: Vec<Word> = []
+    let unused: Vec<u64> = []
+    tokens(query, mut terms, mut unused, true)
+    if terms.is_empty() || paths.is_empty() { return hits }
+    let lanes: Vec<u64> = if paths.len() < 64 { [0] } else { [0, 1, 2, 3] }
+    let chunks = std.tasks.par_map(lanes, |lane: u64| -> Batch {
+        scan(root, paths, terms, lane, lanes.len(), day)
+    })
+    let df = Vec.filled<u64>(terms.len(), 0)
+    let n = 0u64
+    let total = 0u64
+    for chunk in move chunks {
+        n += chunk.n
+        total += chunk.total
+        for hit in chunk.hits {
+            for j in 0..terms.len() {
+                if hit.tf[j] > 0 { df[j] += 1 }
+            }
+        }
+        Vec.append_move(mut hits, move chunk.hits)
+    }
+    if total == 0 { return hits }
+    let avg = total.to_f64() / n.to_f64()
+    let idf: Vec<f64> = []
+    for freq in df { idf.push(std.f64.ln((n.to_f64() + 1.0) / (freq.to_f64() + 0.5))) }
+    for k in 0..hits.len() {
+        let norm = 1.2 * (0.25 + 0.75 * hits[k].words.to_f64() / avg)
+        let score = 0.0f64
+        for j in 0..terms.len() {
+            let f = hits[k].tf[j].to_f64()
+            score += idf[j] * f * 2.2 / (f + norm)
+        }
+        hits[k].score = score
+    }
+    hits.sort_by(|a, b| {
+        if a.score > b.score { .Less } else if a.score < b.score { .Greater }
+        else { std.text.cmp(a.path, b.path) }
+    })
+    hits
+}

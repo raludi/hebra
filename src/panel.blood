@@ -1,0 +1,163 @@
+namespace hebra
+
+const HOST: str = "127.0.0.1:8943"
+const POLICY: str = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+@derive(std.Json)
+struct Reading {
+    html: str,
+    path: str,
+    incoming: Vec<str>,
+}
+
+// Solo se buscan menciones a la nota abierta. No se guarda una red de enlaces.
+fn cites(data: str, path: str, name: str) -> bool {
+    let i = 0u64
+    while i < data.len() {
+        let start = data.find_from("[[", i) ?? break
+        let end = data.find_from("]]", start + 2) ?? break
+        i = end + 2
+        if end - start > 1024 { continue }
+        let mark = std.text.find_byte_in(data, start + 2, end, 35)
+        let sep = std.text.find_byte_in(data, start + 2, mark, 124)
+        let target = data[start + 2..sep].trim()
+        if target == name || target == "$name.md" || target == path || "$target.md" == path { return true }
+    }
+    false
+}
+
+fn markdown(path: str, data: str) -> str needs { std.sys.Clock } {
+    let note = describe(path, data, today())
+    md.to_html_with(data[note.start..data.len()], md.Options.gfm())
+}
+
+fn reading(root: str, path: str) -> Option<Reading> needs { std.sys.Fs, std.os.Libc, std.sys.Clock } {
+    let data = read_note(root, path) ?? return .None
+    let html = markdown(path, data)
+    .Some(Reading { html, path: "$root/$path", incoming: [] })
+}
+
+fn backlinks(root: str, path: str, paths: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.os.Libc } {
+    let name = stem(path)
+    let incoming: Vec<str> = []
+    for p in paths {
+        if p == path { continue }
+        let text = read_note(root, p) ?? continue
+        if text.contains(name) && cites(text, path, name) { incoming.push(p.clone()) }
+    }
+    incoming.sort()
+    incoming
+}
+
+@derive(std.Json)
+struct Catalog {
+    folders: Vec<str>,
+    notes: Vec<Note>,
+    first: Option<Reading>,
+}
+
+priv fn listing(root: str, paths: Vec<str>, move folders: Vec<str>, catalog: bool, query: str, preview: bool) -> http.Response needs { std.sys.Clock, std.sys.Fs, std.os.Libc, std.tasks.Tasks } {
+    let day = today()
+    let notes: Vec<Note> = []
+    if query.is_empty() {
+        for path in paths {
+            let data = read_note(root, path) ?? continue
+            notes.push(describe(path, data, day))
+        }
+    } else {
+        let hits = search(root, query, paths, .Some(day))
+        for hit in move hits {
+            if move hit.note is .Some(note) { notes.push(move note) }
+        }
+    }
+    if catalog {
+        // En una búsqueda sin filtros la ventana abre siempre el primer resultado.
+        let first: Option<Reading> = if preview && !query.is_empty() && !notes.is_empty() { reading(root, notes[0].path) } else { .None }
+        return http.Response.json(200, Catalog { folders, notes, first })
+    }
+    http.Response.json(200, notes)
+}
+
+fn route(req: http.Request, root: str) -> http.Response needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.tasks.Tasks } {
+    if (req.header("Host") ?? "") != HOST { return http.Response.text(403, "Host no permitido") }
+    if req.header("Sec-Fetch-Site") is .Some(site) {
+        if site == "cross-site" || site == "same-site" { return http.Response.text(403, "Origen no permitido") }
+    }
+    if http.unmatched_response(req) is .Some(answer) { return answer }
+    if req.route_id == 0 {
+        return http.Response.text(200, page()).with_header("Content-Type", "text/html; charset=utf-8")
+    }
+    if req.route_id == 1 {
+        return http.Response.text(200, script()).with_header("Content-Type", "text/javascript; charset=utf-8")
+    }
+    let raw = std.text.from_utf8_slice(req.query()) ?? return http.Response.text(400, "Consulta inválida")
+    let endpoint = if req.route_id == 2 { "/notes" } else if req.route_id == 3 { "/read" } else { "/incoming" }
+    api(root, endpoint, raw)
+}
+
+// Tanto la ventana de macOS como HTTP pasan por la misma validación de rutas.
+fn api(root: str, endpoint: str, raw: str) -> http.Response needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.tasks.Tasks } {
+    let paths: Vec<str> = []
+    let folders: Vec<str> = []
+    walk(root, "", mut paths, mut folders) ?? return http.Response.text(503, "No se pudo leer la carpeta")
+    let pairs = http.parse_query_pairs(raw) ?? return http.Response.text(400, "Consulta inválida")
+    if endpoint == "/notes" {
+        let catalog = false
+        let preview = false
+        let query = ""
+        for (key, value) in pairs {
+            if key == "catalog" && value == "1" { catalog = true }
+            if key == "q" { query = value.trim() }
+            if key == "preview" && value == "1" { preview = true }
+        }
+        return listing(root, paths, move folders, catalog, query, preview)
+    }
+    let path = ""
+    let quick = false
+    for (key, value) in pairs {
+        if key == "path" { path = value.clone() }
+        if key == "quick" && value == "1" { quick = true }
+    }
+    if paths.contains(path) {
+        if endpoint == "/read" && reading(root, path) is .Some(note) {
+            if !quick { note.incoming = backlinks(root, path, paths) }
+            return http.Response.json(200, note)
+        }
+        if endpoint == "/incoming" { return http.Response.json(200, backlinks(root, path, paths)) }
+    }
+    http.Response.text(404, "Nota no encontrada")
+}
+
+layer App.Panel(move root: str): http.App needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.tasks.Tasks } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", 0)?
+        b.add(.Get, "/panel.js", 1)?
+        b.add(.Get, "/notes", 2)?
+        b.add(.Get, "/read", 3)?
+        b.add(.Get, "/incoming", 4)?
+    }
+    fn handle(mut req: http.Request) -> http.Response {
+        route(req, root).with_header("Cache-Control", "no-store")
+            .with_header("Content-Security-Policy", POLICY)
+            .with_header("X-Content-Type-Options", "nosniff")
+            .with_header("Referrer-Policy", "no-referrer")
+            .with_header("Cross-Origin-Resource-Policy", "same-origin")
+    }
+}
+
+fn panel() needs { http.App, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, http.RouteConflict } {
+    let url = "http://$HOST/"
+    let opened = false
+    http.serve_with(8943, http.ServeOptions { addr: http.LOOPBACK, tick_ms: .Some(200) }, |_ms: u64| -> http.TickAction {
+        if !opened {
+            opened = true
+            std.sys.Stdio.write_out("Hebra · $url  (Ctrl+C para cerrar)\n") ?? ()
+            if (std.sys.Env.var("HEBRA_NO_OPEN") ?? "") != "1" {
+                let cmd = std.sys.command("/usr/bin/open")
+                cmd.args.push(url.clone())
+                let _opened: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+            }
+        }
+        .Continue
+    })?
+}

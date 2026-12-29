@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 256 256" width="1024" height="1024">
+  <title>Hebra · Lazo</title>
+  <defs>
+    <path id="tile" d="M128 17 C175 17 197 16 214 30 C236 47 239 62 239 128 C239 183 240 199 223 218 C205 239 187 239 128 239 C67 239 52 239 33 218 C17 201 17 180 17 128 C17 69 17 51 35 33 C51 17 72 17 128 17Z"/>
+    <linearGradient id="crimson" x1="30%" y1="0%" x2="65%" y2="100%">
+      <stop offset="0" stop-color="#ff5164"/>
+      <stop offset=".33" stop-color="#e51444"/>
+      <stop offset=".67" stop-color="#a60032"/>
+      <stop offset="1" stop-color="#700e2d"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="24%" y2="100%">
+      <stop offset="0" stop-color="#fff" stop-opacity=".64"/>
+      <stop offset=".46" stop-color="#fff" stop-opacity=".10"/>
+      <stop offset="1" stop-color="#050619" stop-opacity=".23"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="25%" x2="75%" y1="15%" y2="83%">
+      <stop offset="0" stop-color="#fff9ef"/>
+      <stop offset=".33" stop-color="#ffedef"/>
+      <stop offset=".67" stop-color="#fff"/>
+      <stop offset="1" stop-color="#fff5f4"/>
+    </linearGradient>
+    <linearGradient id="stem" x1="20%" y1="95%" x2="56%" y2="0%">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset=".25" stop-color="#fff5ed"/>
+      <stop offset=".5" stop-color="#ffd6d7"/>
+      <stop offset=".75" stop-color="#fff"/>
+      <stop offset="1" stop-color="#fff9ef"/>
+    </linearGradient>
+    <filter id="shadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <filter id="depth" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+    <filter id="crossing" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+  </defs>
+  <path transform="translate(0 6)" fill-opacity=".28" d="M128 17 C175 17 197 16 214 30 C236 47 239 62 239 128 C239 183 240 199 223 218 C205 239 187 239 128 239 C67 239 52 239 33 218 C17 201 17 180 17 128 C17 69 17 51 35 33 C51 17 72 17 128 17Z" fill="#080113" filter="url(#shadow)"/>
+  <use xlink:href="#tile" fill="url(#crimson)"/>
+  <use xlink:href="#tile" transform="translate(2 2) scale(.984)" stroke="url(#rim)" fill="none" stroke-width="2.4"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="18">
+    <path transform="translate(1 5)" stroke-opacity=".32" d="M50 154 C91 130 158 57 118 52 C91 48 90 115 73 185 C93 149 129 104 149 115 C169 126 123 180 150 184 C164 187 181 170 205 138" stroke="#310713" filter="url(#depth)"/>
+    <path d="M50 154 C91 130 158 57 118 52 C91 48 90 115 73 185 C93 149 129 104 149 115 C169 126 123 180 150 184 C164 187 181 170 205 138" stroke="url(#ribbon)"/>
+    <path d="M119 52 C91 48 90 115 73 185" stroke="url(#stem)"/>
+    <path d="M59 148 C78 135 100 113 114 95" stroke="#79152f" stroke-opacity=".42" stroke-width="19" stroke-linecap="butt" transform="translate(0 4)" filter="url(#crossing)"/>
+    <path d="M50 154 C76 139 102 110 117 91" stroke="url(#ribbon)"/>
+  </g>
+</svg>

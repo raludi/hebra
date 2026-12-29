@@ -1,0 +1,65 @@
+namespace hebra
+
+// El lector recibe únicamente el archivo que macOS abrió. La memoria y HTTP no intervienen.
+fn render_stdin() needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let buf = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {
+        if buf.len() > 16 * 1024 * 1024 { fail std.sys.IoError { path: "<stdin>", kind: .Invalid } }
+    }
+    let data = buf.to_str() ?? fail std.sys.IoError { path: "<stdin>", kind: .Invalid }
+    std.sys.Stdio.write_out(markdown("document.md", data))?
+}
+
+// El ejecutable suelto conserva el panel web si no hay una app instalada.
+fn launch_window(root: str) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let candidates: Vec<str> = []
+    if std.os.argv0_bytes() is .Some(bytes) {
+        if std.sys.which(bytes.to_str() ?? "", .BinaryOnly) is .Some(exe) {
+            let dir = std.path.parent(std.sys.Fs.resolve(exe) ?? exe.clone()) ?? ""
+            if !dir.is_empty() { candidates.push("$dir/Hebra.app") }
+        }
+    }
+    if std.sys.Env.var("HOME") is .Some(home_dir) { candidates.push("$home_dir/Applications/Hebra.app") }
+    candidates.push("/Applications/Hebra.app")
+    for path in candidates {
+        if !(std.sys.Fs.exists("$path/Contents/MacOS/hebra-engine") ?? false) { continue }
+        let cmd = std.sys.command("/usr/bin/open")
+        if std.sys.Env.var("HEBRA_HOME") is .Some(dir) && !dir.is_empty() { cmd.args.push("-n") }
+        cmd.args.push("--env")
+        cmd.args.push("HEBRA_HOME=$root")
+        cmd.args.push(path.clone())
+        let opened: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+        if opened.is_some() { return true }
+    }
+    false
+}
+
+// Una petición local por línea. Los argumentos llegan codificados como en el panel.
+// Solo se devuelven datos JSON. El cierre de la entrada indica que la app terminó.
+fn window_reply(root: str, line: str) -> str needs { std.sys.Fs, std.os.Libc, std.sys.Clock, std.tasks.Tasks } {
+    let split = std.text.find_byte_in(line, 0, line.len(), 63)
+    let endpoint = line[0..split]
+    if endpoint != "/notes" && endpoint != "/read" && endpoint != "/incoming" { return "null" }
+    let raw = line[std.num.min(split + 1, line.len())..line.len()]
+    let response = api(root, endpoint, raw)
+    if response.status == 200 && response.body is .Text(content) { return content.clone() }
+    "null"
+}
+
+fn window_loop(root: str) needs { std.sys.Stdio, std.sys.Fs, std.os.Libc, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let buf = std.bytes.Bytes.new()
+    let line = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut buf)? > 0 {
+        for byte in buf.view_of() {
+            if byte == 10 {
+                let out = if line.len() > 16384 { "null" } else { window_reply(root, line.to_str() ?? "") }
+                std.sys.Stdio.write_out(out)?
+                std.sys.Stdio.write_out("\n")?
+                line.clear()
+            } else if line.len() <= 16384 {
+                line.push_byte(byte)
+            }
+        }
+        buf.clear()
+    }
+}

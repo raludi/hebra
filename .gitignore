@@ -1,0 +1,23 @@
+dist/
+.blood/
+.DS_Store
+__pycache__/
+
+# Solo se comparten las guías de la raíz, nunca las notas ni sus adjuntos.
+/Hebra/
+/projects/
+/knowledge/
+/todos/
+/sessions/
+/references/
+*.md
+*.markdown
+*.mdown
+*.mkd
+!/README.md
+!/COMPARATIVA.md
+!/HEBRA.md
+
+.env*
+*.pem
+*.key

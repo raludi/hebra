@@ -1,0 +1,43 @@
+namespace hebra
+
+fn home() -> str needs { std.sys.Env } {
+    let dir = std.sys.Env.var("HEBRA_HOME") ?? ""
+    if !dir.is_empty() { return dir }
+    let base = std.sys.Env.var("HOME") ?? "."
+    "$base/Hebra"
+}
+
+fn walk(root: str, prefix: str, mut paths: Vec<str>, mut folders: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for entry in std.sys.Fs.list("$root/$prefix")? {
+        if entry.name.starts_with(".") { continue }
+        let path = "$prefix${entry.name}"
+        if entry.kind == .Dir {
+            folders.push(path.clone())
+            walk(root, "$path/", mut paths, mut folders) ?? continue
+        } else if entry.kind == .File && entry.name.ends_with(".md") && path != "HEBRA.md" && path != "_index.md" {
+            paths.push(move path)
+        }
+    }
+}
+
+fn stem(path: str) -> str {
+    let name = std.path.file_name(path) ?? path.clone()
+    if name.ends_with(".md") { return name[0..name.len() - 3].clone() }
+    name
+}
+
+fn close_file(move fd: std.os.Fd) needs { std.sys.Fs } {
+    std.sys.Fs.close(move fd) ?? ()
+}
+
+fn read_note(root: str, path: str) -> str needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.Malformed } {
+    // En Darwin O_NOFOLLOW_ANY impide seguir enlaces también en las carpetas intermedias.
+    let fd = std.os.open("$root/$path", std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC | 0x20000000, 0)
+        ?? fail std.sys.IoError { path: path.clone(), kind: .Denied }
+    defer close_file(move fd)
+    let info = std.sys.Fs.stat_fd(fd)?
+    if info.kind != .File || info.len > 16 * 1024 * 1024 { fail std.Malformed { at: 0 } }
+    let bytes = std.bytes.Bytes.with_capacity(info.len)
+    std.sys.Fs.read_at(fd, 0, info.len, mut bytes)?
+    std.bytes.Bytes.into_str(move bytes)?
+}
